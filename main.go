@@ -5,10 +5,10 @@ import (
 )
 
 type Game struct {
-	Width     int
-	Height    int
-	State     [][]Droplet
-	titalSize int
+	Width    int
+	Height   int
+	State    [][]Droplet
+	tileSize int
 }
 
 type Droplet struct {
@@ -41,7 +41,7 @@ func (g *Game) Draw() {
 		for x := 0; x < len(g.State[y]); x++ {
 
 			hasWaterAbove := y > 0 && g.State[y-1][x].volume > 0
-			g.State[y][x].Draw(x, y, g.titalSize, hasWaterAbove)
+			g.State[y][x].Draw(x, y, g.tileSize, hasWaterAbove)
 		}
 	}
 }
@@ -63,12 +63,57 @@ func fill(current, target *Droplet, maxVolume, flowRate float64) {
 	target.volume += transfer
 }
 
+func canFlowDown(x, y int, state *[][]Droplet) bool {
+	return y+1 < len(*state) && (*state)[y+1][x].volume < 1.0
+}
+
+func tryHorizontalFlow(x, y int, state *[][]Droplet) {
+	current := &(*state)[y][x]
+
+	hasWaterBelow := y+1 < len(*state) && (*state)[y+1][x].volume > 0.5
+	if !hasWaterBelow {
+		return
+	}
+
+	// flow right
+	for offset := 1; offset <= 3 && x+offset < len((*state)[y]); offset++ {
+		target := &(*state)[y][x+offset]
+		if target.volume < current.volume {
+			flowRate := (current.volume - target.volume) * 0.1 / float64(offset)
+			fill(current, target, 1.0, flowRate)
+		}
+	}
+
+	// flow left
+	for offset := 1; offset <= 3 && x-offset >= 0; offset++ {
+		target := &(*state)[y][x-offset]
+		if target.volume < current.volume {
+			flowRate := (current.volume - target.volume) * 0.1 / float64(offset)
+			fill(current, target, 1.0, flowRate)
+		}
+	}
+}
+
 func processWaterCell(x, y int, newState *[][]Droplet) {
 	fill(&(*newState)[y][x], &(*newState)[y+1][x], 1.0, 0.5)
+
+	// handle sideflow
+	// if all water flowed down, nothing to worry about
+	if (*newState)[y][x].volume == 0 {
+		return
+	}
+
+	// if water is still doing down don't try sideflow yet
+	if canFlowDown(x, y, newState) {
+		return
+	}
+
+	// nowhere to go, water should sideflow
+	tryHorizontalFlow(x, y, newState)
 }
 
 func (g *Game) Update() {
-	newState := CreateGameState(len(g.State[0]), len(g.State), g.titalSize)
+	newState := CreateGameState(len(g.State[0]), len(g.State), g.tileSize)
 
 	// copy current state to new state
 	for y := range g.State {
@@ -110,13 +155,18 @@ func CreateGameState(newWidth, newHeight, tileSize int) [][]Droplet {
 
 func NewGame(width, height, tileSize int) *Game {
 	g := &Game{
-		Width:     width,
-		Height:    height,
-		titalSize: tileSize,
+		Width:    width,
+		Height:   height,
+		tileSize: tileSize,
 	}
 
-	g.State = CreateGameState(g.Width/g.titalSize, g.Height/g.titalSize, tileSize)
+	g.State = CreateGameState(g.Width/g.tileSize, g.Height/g.tileSize, tileSize)
 	return g
+}
+
+func WaterGenerator(x, y, tileSize int, state *[][]Droplet) {
+	droplet := Droplet{size: tileSize, volume: 1.0}
+	(*state)[y][x] = droplet
 }
 
 func main() {
@@ -126,14 +176,25 @@ func main() {
 	rl.InitWindow(int32(game.Width), int32(game.Height), "Water Simulation")
 	defer rl.CloseWindow()
 
-	droplet := Droplet{size: game.titalSize, volume: 1.0}
-	game.State[100/game.titalSize][400/game.titalSize] = droplet
+	frameCount := 0
+	flowStartX := 100 / game.tileSize
+	flowStartY := 100 / game.tileSize
+	WaterGenerator(flowStartX, flowStartY, game.tileSize, &game.State)
 
 	rl.SetTargetFPS(20)
 
 	for !rl.WindowShouldClose() {
+		frameCount++
+
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.Black)
+
+		// add continous water stream (every 5 frames)
+		if frameCount%5 == 0 {
+			WaterGenerator(flowStartX, flowStartY, game.tileSize, &game.State)
+			WaterGenerator(flowStartX+1, flowStartY, game.tileSize, &game.State)
+			WaterGenerator(flowStartX-1, flowStartY, game.tileSize, &game.State)
+		}
 
 		game.Draw()
 		game.Update()

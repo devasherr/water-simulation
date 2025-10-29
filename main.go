@@ -94,6 +94,20 @@ func tryHorizontalFlow(x, y int, state *[][]Droplet) {
 	}
 }
 
+func tryDiagonalFlow(x, y int, state *[][]Droplet) {
+	current := &(*state)[y][x]
+
+	// diagonal right flow
+	if x+1 < len((*state)[y]) && y+1 < len(*state) && (*state)[y+1][x+1].volume < 1.0 {
+		fill(current, &(*state)[y+1][x+1], 1.0, 0.25)
+	}
+
+	// diagonal left flow
+	if x > 0 && y+1 < len(*state) && (*state)[y+1][x-1].volume < 1.0 {
+		fill(current, &(*state)[y+1][x-1], 1.0, 0.25)
+	}
+}
+
 func processWaterCell(x, y int, newState *[][]Droplet) {
 	fill(&(*newState)[y][x], &(*newState)[y+1][x], 1.0, 0.5)
 
@@ -110,6 +124,10 @@ func processWaterCell(x, y int, newState *[][]Droplet) {
 
 	// nowhere to go, water should sideflow
 	tryHorizontalFlow(x, y, newState)
+
+	if (*newState)[y][x].volume > 0 {
+		tryDiagonalFlow(x, y, newState)
+	}
 }
 
 func (g *Game) Update() {
@@ -181,7 +199,7 @@ func main() {
 	flowStartY := 100 / game.tileSize
 	WaterGenerator(flowStartX, flowStartY, game.tileSize, &game.State)
 
-	rl.SetTargetFPS(20)
+	rl.SetTargetFPS(40)
 
 	for !rl.WindowShouldClose() {
 		frameCount++
